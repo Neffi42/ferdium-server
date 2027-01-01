@@ -2,6 +2,12 @@ services:
   ferdium-server:
     image: ferdium/ferdium-server:latest
     container_name: ferdium-server
+    # The image runs as the node user (UID/GID 1000). Keep /data writable by UID 1000:
+    # for a bind mount run `chown -R 1000:1000 <host data dir>` first.
+    user: "1000:1000"
+    read_only: true
+    tmpfs:
+      - /tmp
     environment:
       - NODE_ENV=production
       - APP_URL=<ferdium-server-url>
@@ -26,11 +32,10 @@ services:
       - DATA_DIR=/data
       - JWT_USE_PEM=true
     volumes:
+      # Named volumes inherit ownership from the image directory (/data is owned by UID 1000).
       - ferdium-database-vol:/data
-      - ferdium-recipes-vol:/app/build/recipes
     ports:
       - 3333:3333
     restart: unless-stopped
 volumes:
-  ferdium-recipes-vol:
   ferdium-database-vol:

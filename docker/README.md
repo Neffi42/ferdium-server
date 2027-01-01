@@ -30,10 +30,17 @@ Pull the docker image:
 
     docker pull ferdium/ferdium-server:latest
 
+The container runs as a non-root user (UID/GID `1000`, the `node` user). Make sure the `/data` volume is owned and writable by UID `1000` when using a bind mount:
+
+    chown -R 1000:1000 <path to data>
+
+The image can also run with a read-only root filesystem and a writable `/tmp` (`--read-only --tmpfs /tmp`), since all persistent writes go to `/data`.
+
 To create the docker container with the proper parameters:
 
 	docker create \
 	  --name=ferdium-server \
+	  --user 1000:1000 \
 	  -e NODE_ENV=production \
 	  -e APP_URL=<ferdium-server-url> \
 	  -e DB_CONNECTION=<database> \
@@ -58,13 +65,12 @@ To create the docker container with the proper parameters:
 	  -e JWT_USE_PEM=true \
 	  -p <port>:3333 \
 	  -v <path to data>:/data \
-	  -v <path to recipes>:/app/build/recipes \
 	  --restart unless-stopped \
 	  ferdium/ferdium-server:latest
 
 ### docker-compose
 
-You can use the provided sample [docker-compose.yml](https://github.com/ferdium/ferdium-server/tree/main/docker/docker-compose.yml) if you are happy with the default environment variables. This will pull the latest image from Docker Hub or use a local copy of the image, which you can build using the instructions provided in the [Building locally section](#building-locally).
+You can use the provided sample [docker-compose.yml](https://github.com/ferdium/ferdium-server/tree/main/docker/docker-compose.yml) if you are happy with the default environment variables. This will pull the latest image from Docker Hub or use a local copy of the image, which you can build using the instructions provided in the [Building locally section](#building-locally). The sample runs the container as UID/GID `1000` with a read-only root filesystem and a writable `/tmp` tmpfs. The `ferdium-database-vol` named volume inherits `/data` ownership (UID `1000`) from the image on first creation.
 
 To start the application, use `docker-compose -f docker/docker-compose.yml up -d`.
 The server will be launched at [http://localhost:3333/](http://localhost:3333/) address.
@@ -101,8 +107,8 @@ Container images are configured using parameters passed at runtime (such as thos
 | `-e CONNECT_WITH_FRANZ=true` | for specifying whether to enable connections to the Franz server, default is `true` |
 | `-e DATA_DIR=/data` | for specifying the SQLite database folder, default is `/data` |
 | `-e JWT_USE_PEM=true` | create JWT public/private keys if `true` |
-| `-v <path to data on host>:/data` | this will store Ferdium-server's data (its database, among other things) on the docker host for persistence |
-| `-v <path to recipes on host>:/app/build/recipes` | this will store Ferdium-server's recipes on the docker host for persistence |
+| `-v <path to data on host>:/data` | this will store Ferdium-server's data (its database, its generated APP_KEY and JWT keys, among other things) on the docker host for persistence. The directory must be writable by UID/GID `1000`. |
+| `--user 1000:1000` | optional: explicitly select the non-root UID/GID used by the image (`node`). Do not run the container as root. |
 
 By enabling the `CONNECT_WITH_FRANZ` option, Ferdium-server can:
     - Show the full Franz recipe library instead of only custom recipes
@@ -149,7 +155,6 @@ If you are an existing Ferdium-server user who uses an external database or diff
 | `-e DB_PASSWORD=ferdiumpw` | for specifying the database password|
 | `-e DB_DATABASE=adonis` | for specifying the database to be used|
 | `-v <path to database>:/app/database` | this will store Ferdium-server's database on the docker host for persistence |
-| `-v <path to recipes>:/app/build/recipes` | this will store Ferdium-server's recipes on the docker host for persistence |
 
 **In either case, please be sure to pass the correct variables to the new Ferdium-server container in order maintain access to your existing database.**
 
@@ -186,6 +191,19 @@ To import your Franz account, open `http://[YOUR FERDIUM-SERVER]/import` in your
 
 Please refer to <https://github.com/getferdi/ferdi/wiki/Transferring-data-between-servers>
 
+## Recipes and updates
+
+The official Ferdium recipes are built into the image at build time from the pinned `recipes` git submodule revision. The revision is recorded in the image label `recipes.revision` and in `/app/build/recipes/REVISION`. Container startup does not clone, pull, or package recipes and does not need network access, so startup only runs migrations and starts the server.
+
+To update the bundled recipes, pull a newer image or rebuild the image after updating the submodule:
+
+```
+git submodule update --init --recursive
+docker build -t ferdium/ferdium-server:latest .
+```
+
+Do not mount a volume over `/app/build/recipes`: that path is part of the immutable image and is not written at runtime.
+
 ## Creating and using custom recipes
 
 Ferdium-server allows to extends the Franz recipe catalogue with custom Ferdi recipes.
@@ -205,7 +223,7 @@ Inside Ferdium, searching for `ferdium:custom` will list all your custom recipes
 
 ## Support Info
 
-* Shell access while the container is running: `docker exec -it ferdium-server /bin/bash`
+* Shell access while the container is running: `docker exec -it ferdium-server /bin/sh`
 * To monitor the logs of the container in realtime: `docker logs -f ferdium-server`
 
 ## Updating Info
